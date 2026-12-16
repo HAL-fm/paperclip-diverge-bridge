@@ -3,6 +3,8 @@ import type { Logger } from './log.ts';
 import type { Issue, PaperclipClient } from './paperclip.ts';
 import type { StateStore } from './state.ts';
 import { runDivergeAgent } from './diverge.ts';
+import { chooseAgent } from './router.ts';
+import type { RouteTable } from './router.ts';
 
 export interface Job {
   runId: string;
@@ -10,6 +12,8 @@ export interface Job {
   issueId: string;
   wakeReason: string | null;
   commentId: string | null;
+  /** the Diverge agent chosen for this task, filled in when the job starts */
+  agent?: string;
 }
 
 function errorMessage(err: unknown): string {
@@ -38,18 +42,18 @@ function buildPrompt(issue: Issue, job: Job): string {
   return lines.join('\n');
 }
 
-function successComment(issue: Issue, job: Job, text: string, durationMs: number): string {
+function successComment(issue: Issue, job: Job, agent: string, text: string, durationMs: number): string {
   return [
     `**Diverge run finished** for ${issue.identifier}.`,
     '',
     text,
     '',
     `---`,
-    `run \`${job.runId}\` · ${(durationMs / 1000).toFixed(1)}s · reported by paperclip-diverge-bridge`,
+    `run \`${job.runId}\` · agent \`${agent}\` · ${(durationMs / 1000).toFixed(1)}s · reported by paperclip-diverge-bridge`,
   ].join('\n');
 }
 
-function failureComment(issue: Issue, job: Job, detail: string): string {
+function failureComment(issue: Issue, job: Job, agent: string, detail: string): string {
   return [
     `**Diverge run did not finish** for ${issue.identifier}.`,
     '',
@@ -60,7 +64,7 @@ function failureComment(issue: Issue, job: Job, detail: string): string {
     `The task is set to \`blocked\` for attention.`,
     '',
     `---`,
-    `run \`${job.runId}\` · reported by paperclip-diverge-bridge`,
+    `run \`${job.runId}\` · agent \`${agent}\` · reported by paperclip-diverge-bridge`,
   ].join('\n');
 }
 
@@ -78,12 +82,14 @@ export class Bridge {
   #draining = false;
   #active: string | null = null;
   #busyIssues = new Set<string>();
+  #routes: RouteTable;
 
-  constructor(cfg: Config, log: Logger, state: StateStore, pc: PaperclipClient) {
+  constructor(cfg: Config, log: Logger, state: StateStore, pc: PaperclipClient, routes: RouteTable) {
     this.#cfg = cfg;
     this.#log = log;
     this.#state = state;
     this.#pc = pc;
+    this.#routes = routes;
   }
 
   get depth(): number {
@@ -170,8 +176,19 @@ export class Bridge {
         });
       }
 
+      const decision = await chooseAgent(this.#routes, issue, this.#log);
+      job.agent = decision.agent;
+      this.#log('info', 'route.decided', {
+        runId: job.runId,
+        issueId: job.issueId,
+        agent: decision.agent,
+        source: decision.source,
+        reason: decision.reason,
+      });
+
       const result = await runDivergeAgent(
         this.#cfg,
+        decision.agent,
         buildPrompt(issue, job),
         this.#cfg.timeoutSeconds * 1000,
         this.#log,
@@ -185,7 +202,7 @@ export class Bridge {
       const report = await this.#report(
         job,
         'in_review',
-        successComment(issue, job, result.text, result.durationMs),
+        successComment(issue, job, decision.agent, result.text, result.durationMs),
       );
       const ok = report.statusOk && report.commentOk;
 
@@ -304,7 +321,7 @@ export class Bridge {
     }
     try {
       const issue = await this.#pc.getIssue(job.issueId);
-      await this.#report(job, 'blocked', failureComment(issue, job, detail), {
+      await this.#report(job, 'blocked', failureComment(issue, job, job.agent ?? this.#cfg.divergeAgent, detail), {
         owner: 'board',
         action: `Review the Diverge failure on ${issue.identifier}, then fix the bridge's Diverge target or reassign the task.`,
       });

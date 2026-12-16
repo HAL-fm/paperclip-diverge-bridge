@@ -7,6 +7,7 @@ import { StateStore } from './state.ts';
 import { PaperclipClient } from './paperclip.ts';
 import { Bridge } from './bridge.ts';
 import type { Job } from './bridge.ts';
+import { loadRoutes } from './router.ts';
 
 const MAX_BODY_BYTES = 1_048_576;
 
@@ -60,7 +61,8 @@ const config = loadConfig();
 const log = makeLogger(config.logLevel);
 const state = new StateStore(config.statePath);
 const paperclip = new PaperclipClient(config, log);
-const bridge = new Bridge(config, log, state, paperclip);
+const routes = loadRoutes(config.routesPath, config.divergeAgent);
+const bridge = new Bridge(config, log, state, paperclip, routes);
 
 const server = createServer((req, res) => {
   void handle(req, res).catch((err: unknown) => {
@@ -75,7 +77,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (req.method === 'GET' && url === '/healthz') {
     json(res, 200, {
       status: 'ok',
+      authMode: config.authMode,
       divergeAgent: config.divergeAgent,
+      routes: { default: routes.default, agents: Object.keys(routes.agents), rules: routes.rules.length, llm: routes.llm?.enabled === true },
       queueDepth: bridge.depth,
       activeRunId: bridge.active,
       runs: state.counts(),
@@ -101,8 +105,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return;
   }
 
-  if (!sameSecret(bearer(req.headers.authorization), config.sharedSecret)) {
-    log('warn', 'webhook.unauthorized', { remote: req.socket.remoteAddress ?? 'unknown' });
+  // Authentication is decided below, after the body is parsed: `run` mode
+  // verifies the run against Paperclip itself and needs runId/agentId/taskId.
+  if (config.authMode !== 'run' && !sameSecret(bearer(req.headers.authorization), config.sharedSecret)) {
+    log('warn', 'webhook.unauthorized', { remote: req.socket.remoteAddress ?? 'unknown', mode: config.authMode });
     json(res, 401, { error: 'unauthorized' });
     return;
   }
@@ -130,6 +136,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (!runId || !agentId || !issueId) {
     json(res, 400, { error: 'runId, agentId and context.taskId are required' });
     return;
+  }
+
+  // Run verification: the run must exist in Paperclip for this agent and this
+  // task. Anyone on the box can guess a port; guessing a live run id that
+  // matches both ids is not feasible, so no shared secret is needed for this.
+  if (config.authMode === 'run' || config.authMode === 'both') {
+    const run = await paperclip.heartbeatRun(runId);
+    if (!run || run.agentId !== agentId || run.issueId !== issueId) {
+      log('warn', 'webhook.unverified_run', {
+        runId,
+        agentId,
+        issueId,
+        remote: req.socket.remoteAddress ?? 'unknown',
+      });
+      json(res, 401, { error: 'unknown run for this agent and task' });
+      return;
+    }
   }
 
   const commentId = typeof payload.context?.commentId === 'string' ? payload.context.commentId : null;

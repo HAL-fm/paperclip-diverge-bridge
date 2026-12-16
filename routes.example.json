@@ -1,0 +1,28 @@
+{
+  "_comment": "Copy to ~/.config/paperclip-diverge-bridge/routes.json and set BRIDGE_ROUTES. Order: task kvLabels.diverge_agent, then these rules, then the local model, then default.",
+  "default": "gpu-agent2",
+  "agents": {
+    "gpu-test": {
+      "description": "Echo probe. Answers instantly with a fixed line; use for plumbing checks, never for real work."
+    },
+    "gpu-agent2": {
+      "description": "Answers questions and writes short text using the local model on the RTX 5090."
+    }
+  },
+  "rules": [
+    {
+      "match": { "titleRegex": "smoke|echo|ping|plumbing" },
+      "agent": "gpu-test"
+    },
+    {
+      "match": { "kv": { "workload": "reasoning" } },
+      "agent": "gpu-agent2"
+    }
+  ],
+  "llm": {
+    "enabled": false,
+    "url": "http://127.0.0.1:11434",
+    "model": "gpt-oss:20b",
+    "timeoutMs": 25000
+  }
+}

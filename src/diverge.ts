@@ -46,13 +46,14 @@ function describeError(value: unknown): string {
  */
 export function runDivergeAgent(
   cfg: Config,
+  agentName: string,
   prompt: string,
   timeoutMs: number,
   log: Logger,
 ): Promise<DivergeResult> {
   const started = Date.now();
   const body = {
-    agent: { name: cfg.divergeAgent },
+    agent: { name: agentName },
     type: 'chat',
     watch: true,
     content: [{ type: 'text', text: prompt }],

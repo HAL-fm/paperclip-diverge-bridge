@@ -1,8 +1,19 @@
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+/**
+ * How an inbound wake is authenticated.
+ *  - `run`:   ask Paperclip whether this runId exists for this agent and task.
+ *             No credential is stored in the agent's adapter config at all.
+ *  - `secret`: compare the bearer secret Paperclip sends (the adapter's
+ *             `headers.Authorization`).
+ *  - `both`:  require both.
+ */
+export type AuthMode = 'run' | 'secret' | 'both';
+
 export interface Config {
   apiUrl: string;
   apiKey: string;
+  authMode: AuthMode;
   sharedSecret: string;
   listenHost: string;
   listenPort: number;
@@ -11,6 +22,8 @@ export interface Config {
   divergeAgent: string;
   divergeAgentType: string;
   statePath: string;
+  /** Optional routing table; when absent every task goes to `divergeAgent`. */
+  routesPath?: string;
   timeoutSeconds: number;
   logLevel: LogLevel;
 }
@@ -51,10 +64,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error('DIVERGE_AGENT_TYPE only supports "chat" today');
   }
 
+  const authMode = (env.BRIDGE_AUTH_MODE ?? 'run') as AuthMode;
+  if (!['run', 'secret', 'both'].includes(authMode)) {
+    throw new Error('BRIDGE_AUTH_MODE must be one of run, secret, both');
+  }
+
   return {
     apiUrl: required(env, 'PAPERCLIP_API_URL').replace(/\/+$/, ''),
     apiKey: required(env, 'PAPERCLIP_API_KEY'),
-    sharedSecret: required(env, 'BRIDGE_SHARED_SECRET'),
+    authMode,
+    sharedSecret: authMode === 'run' ? (env.BRIDGE_SHARED_SECRET ?? '') : required(env, 'BRIDGE_SHARED_SECRET'),
     listenHost: env.BRIDGE_LISTEN_HOST ?? '127.0.0.1',
     listenPort: integer(env, 'BRIDGE_LISTEN_PORT', 8787),
     path,
@@ -62,6 +81,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     divergeAgent: required(env, 'DIVERGE_AGENT'),
     divergeAgentType,
     statePath: required(env, 'BRIDGE_STATE'),
+    routesPath: env.BRIDGE_ROUTES && env.BRIDGE_ROUTES.trim() !== '' ? env.BRIDGE_ROUTES : undefined,
     timeoutSeconds: integer(env, 'BRIDGE_TIMEOUT_SECONDS', 180),
     logLevel,
   };

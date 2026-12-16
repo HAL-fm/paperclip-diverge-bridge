@@ -36,13 +36,15 @@ Everything comes from the environment (systemd `EnvironmentFile`). See `.env.exa
 |---|---|---|
 | `PAPERCLIP_API_URL` | yes | Control plane base, e.g. `http://127.0.0.1:3100` |
 | `PAPERCLIP_API_KEY` | yes | Board key (`pcp_board_…`); needs to read, comment and re-status issues |
-| `BRIDGE_SHARED_SECRET` | yes | Bearer secret Paperclip sends; compared in constant time |
+| `BRIDGE_AUTH_MODE` | no | `run` (default) verifies each wake against Paperclip itself; `secret` compares a bearer secret; `both` requires both |
+| `BRIDGE_SHARED_SECRET` | only for `secret`/`both` | Bearer secret Paperclip sends, compared in constant time |
 | `BRIDGE_LISTEN_HOST` | no | Default `127.0.0.1` — never expose this beyond loopback |
 | `BRIDGE_LISTEN_PORT` | no | Default `8787` |
 | `BRIDGE_PATH` | no | Default `/paperclip/heartbeat` |
 | `DIVERGE_BIN` | no | Default `diverge`; use the absolute path under systemd |
 | `DIVERGE_AGENT` | yes | The Diverge agent (by name) that a task maps onto |
 | `DIVERGE_AGENT_TYPE` | no | Only `chat` today |
+| `BRIDGE_ROUTES` | no | Path to a routing table; absent means every task uses `DIVERGE_AGENT` |
 | `BRIDGE_STATE` | yes | SQLite file for run/idempotency state |
 | `BRIDGE_TIMEOUT_SECONDS` | no | Per-run ceiling, default `180` |
 | `BRIDGE_LOG_LEVEL` | no | `debug`/`info`/`warn`/`error` |
@@ -66,10 +68,38 @@ bash test/e2e.sh
 ```
 
 Wire it into Paperclip by hiring an agent with `adapterType: "http"` whose
-`adapterConfig.url` is this service's endpoint and whose `headers.Authorization` is
-`Bearer <BRIDGE_SHARED_SECRET>`. The origin must be on
+`adapterConfig.url` is this service's endpoint. The origin must be on
 `PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST` (exact origin, e.g.
 `http://127.0.0.1:8787`) or Paperclip refuses the loopback target.
+
+## Authentication
+
+Default mode is `run`: the bridge takes the `runId` from the wake and asks Paperclip
+`GET /api/heartbeat-runs/{runId}`, accepting only if the run exists, belongs to the agent and
+task the body names, and is that agent's. Nothing is stored in the agent's `adapterConfig`,
+so there is no credential in Paperclip's company config to leak or rotate.
+
+Why not a secret reference: `secret_ref` bindings are resolved for `adapterConfig.env` only.
+A `{"type":"secret_ref"}` placed in `adapterConfig.headers.Authorization` is sent verbatim —
+the bridge answers 401 because it receives the object, not the value (verified on
+2026.1214.0). `BRIDGE_AUTH_MODE=secret` keeps the older shared-secret behaviour for setups
+where run verification is not available.
+
+## Routing: which Diverge agent runs a task
+
+Resolved per task, first match wins (`src/router.ts`):
+
+1. **The task's own choice** — `kvLabels: {"diverge_agent": "gpu-test"}`. A human decision
+   always beats automation. (Accepted on issue create even though the create schema does not
+   advertise `kvLabels`; it also works via PATCH.)
+2. **A rule** in the routing table: `kv`, `label`, `titleRegex` or `textRegex`.
+3. **The local model** — if `llm.enabled`, the task is offered to a model (Ollama by
+   default) which picks among the agents whose `description` it was given. `temperature: 0`
+   and JSON-constrained output; an unusable answer falls through to the default.
+4. **`default`** from the table, else `DIVERGE_AGENT`.
+
+The chosen agent is written into the issue comment (`agent \`gpu-test\``) and logged as
+`route.decided`, so a wrong route is visible rather than silent. See `routes.example.json`.
 
 ## Behaviour worth knowing
 

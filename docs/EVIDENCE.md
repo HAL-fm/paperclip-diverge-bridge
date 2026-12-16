@@ -76,6 +76,32 @@ run lock returns **HTTP 500 `{"error":"Internal server error"}`**; the identical
 without the header returns **200** and applies. Reproduced by hand on 2026.1214.0. The
 bridge therefore omits the header on status writes and keeps it on comments and reads.
 
+## 6. Authentication without a stored credential
+
+`secret_ref` was tried first and does not work in a header: binding
+`adapterConfig.headers.Authorization` to `{"type":"secret_ref","secretId":…,"version":"latest"}`
+makes the adapter send the object itself, and the bridge logged
+`webhook.unauthorized` (401). `secret_ref` resolution is documented for `adapterConfig.env`
+only. The binding was removed and the unused secret deleted from the company store.
+
+Replaced with run verification (`BRIDGE_AUTH_MODE=run`):
+
+- real wake, task BRI-23 → `in_review`, one comment, 0.8 s.
+- forged wake with an unknown `runId` and no `Authorization` →
+  `401 {"error":"unknown run for this agent and task"}`.
+
+## 7. Routing: explicit, rule, model
+
+Three tasks created back to back on the same agent:
+
+| task | how it was routed | agent that ran | reply |
+|---|---|---|---|
+| BRI-24 `kvLabels={"diverge_agent":"gpu-test"}` | task's own choice | `gpu-test` | "hello from the python agent" |
+| BRI-25 "Smoke check of the plumbing" | rule `titleRegex: smoke\|echo\|ping\|plumbing` | `gpu-test` | "hello from the python agent" |
+| BRI-26 "Draft a haiku about the north sea" | local model (`gpt-oss:20b` on the 5090) | `gpu-agent2` | "the agent reached the 5090" |
+
+`kvLabels` is accepted on issue create even though the create schema does not list it.
+
 ## Not verified
 
 - A task assigned to a *person* and then handed to the bridge (only agent assignment was

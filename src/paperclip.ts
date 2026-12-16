@@ -8,6 +8,9 @@ export interface Issue {
   description: string | null;
   status: string;
   assigneeAgentId: string | null;
+  /** Free-form key/value labels; `diverge_agent` here is an explicit routing choice. */
+  kvLabels: Record<string, string>;
+  labels: Array<string | { name?: string }>;
 }
 
 export interface CallResult {
@@ -58,12 +61,31 @@ export class PaperclipClient {
     return { status: res.status, body: parsed };
   }
 
+  async heartbeatRun(runId: string): Promise<{ id: string; agentId: string; issueId: string; status: string } | null> {
+    const res = await this.call('GET', `/api/heartbeat-runs/${encodeURIComponent(runId)}`, null);
+    if (res.status !== 200 || !res.body || typeof res.body !== 'object') return null;
+    const raw = res.body as Record<string, unknown>;
+    if (typeof raw.agentId !== 'string' || typeof raw.issueId !== 'string') return null;
+    return {
+      id: String(raw.id ?? runId),
+      agentId: raw.agentId,
+      issueId: raw.issueId,
+      status: String(raw.status ?? 'unknown'),
+    };
+  }
+
   async getIssue(issueId: string): Promise<Issue> {
     const res = await this.call('GET', `/api/issues/${encodeURIComponent(issueId)}`, null);
     if (res.status !== 200) {
       throw new Error(`GET issue ${issueId} answered ${res.status}`);
     }
     const raw = res.body as Record<string, unknown>;
+    const kv: Record<string, string> = {};
+    if (raw.kvLabels && typeof raw.kvLabels === 'object') {
+      for (const [k, v] of Object.entries(raw.kvLabels as Record<string, unknown>)) {
+        if (typeof v === 'string') kv[k] = v;
+      }
+    }
     return {
       id: String(raw.id ?? issueId),
       identifier: String(raw.identifier ?? issueId),
@@ -71,6 +93,8 @@ export class PaperclipClient {
       description: typeof raw.description === 'string' ? raw.description : null,
       status: String(raw.status ?? 'unknown'),
       assigneeAgentId: typeof raw.assigneeAgentId === 'string' ? raw.assigneeAgentId : null,
+      kvLabels: kv,
+      labels: Array.isArray(raw.labels) ? (raw.labels as Array<string | { name?: string }>) : [],
     };
   }
 
