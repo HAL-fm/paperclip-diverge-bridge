@@ -1,0 +1,17 @@
+{
+  "name": "paperclip-diverge-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bridge: Paperclip's http adapter drives a Diverge agent run and reports the result back onto the Paperclip issue",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "bash test/e2e.sh",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

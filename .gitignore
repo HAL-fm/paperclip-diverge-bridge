@@ -1,0 +1,10 @@
+# Never commit credentials or run state.
+.env
+.env.*
+!.env.example
+*.env
+state.db
+state.db-wal
+state.db-shm
+*.log
+node_modules/

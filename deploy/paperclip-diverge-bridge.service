@@ -1,0 +1,18 @@
+[Unit]
+Description=Paperclip -> Diverge bridge (http adapter to Diverge agent runs)
+Documentation=https://github.com/HAL-fm/paperclip-diverge-bridge
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/paperclip-diverge-bridge
+EnvironmentFile=%h/.config/paperclip-diverge-bridge/bridge.env
+ExecStart=/usr/bin/env node %h/paperclip-diverge-bridge/src/main.ts
+Restart=on-failure
+RestartSec=3
+# The bridge binds 127.0.0.1 only; nothing here needs to listen beyond loopback.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
