@@ -27,7 +27,12 @@ code() { curl -sS -o /dev/null -w '%{http_code}' --max-time 8 "$@"; }
 echo "== smoke: $BASE =="
 check "healthz" 200 "$(code "$BASE/healthz")"
 check "HEAD probe (adapter Test Environment)" 204 "$(code -I "$URL")"
-check "unauthorized POST" 401 "$(code -X POST -H 'Content-Type: application/json' -d '{}' "$URL")"
+# A wake that cannot be authenticated: in `run` mode that means a run id Paperclip
+# does not know; in `secret`/`both` mode the missing bearer already fails.
+GHOST="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen)"
+check "unauthenticated POST" 401 \
+  "$(code -X POST -H 'Content-Type: application/json' \
+        -d "{\"runId\":\"$GHOST\",\"agentId\":\"$GHOST\",\"context\":{\"taskId\":\"$GHOST\"}}" "$URL")"
 check "malformed body with valid auth" 400 \
   "$(code -X POST -H "Authorization: Bearer ${BRIDGE_SHARED_SECRET}" \
         -H 'Content-Type: application/json' -d '{"runId":"x"}' "$URL")"
