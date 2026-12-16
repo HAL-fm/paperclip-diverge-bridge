@@ -126,11 +126,11 @@ export class PaperclipClient {
     // Clearing the assignee in the same write is what stops the wake chain:
     // a task with an assignee is woken by every comment, including this one.
     if (options.clearAssignee) body.assigneeAgentId = null;
-    // NOTE: no X-Paperclip-Run-Id on this PATCH. Sending it makes Paperclip
-    // answer HTTP 500 "Internal server error" for a board-authenticated status
-    // change on a task whose run lock belongs to another run (reproduced on
-    // 2026.1214.0: same body with the header -> 500, without -> 200). Comments
-    // and reads keep the header so the write is still attributable.
+    // NOTE: no X-Paperclip-Run-Id on this PATCH. Verified on 2026.1214.0: a
+    // well-formed but UNKNOWN run id in that header makes the server answer
+    // HTTP 500 "Internal server error" (a real run id, or no header at all,
+    // answers 200). Since the id arrives from outside and could be stale, the
+    // status write never depends on it; comments and reads still carry it.
     return this.call('PATCH', `/api/issues/${encodeURIComponent(issueId)}`, null, body);
   }
 }

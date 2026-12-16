@@ -110,10 +110,10 @@ The chosen agent is written into the issue comment (`agent \`gpu-test\``) and lo
 - **The Diverge reply is read from the agent's log**, not from stdout guessing:
   `"watch": true` returns the log slice for that request, and `assistant_text_content`
   entries are joined.
-- **Status writes carry no `X-Paperclip-Run-Id`.** With it, a board-authenticated PATCH
-  answers `500 Internal server error` while another run holds the task lock (reproduced on
-  2026.1214.0); the same body without the header returns 200. Comments and reads keep the
-  header so writes stay attributable.
+- **Status writes carry no `X-Paperclip-Run-Id`.** A well-formed but *unknown* run id in that
+  header makes Paperclip answer `500 Internal server error` on a status PATCH (and on a
+  comment POST); a real run id, or no header, answers 200/201. Since the id comes from
+  outside and can be stale, the status write never depends on it. Verified on 2026.1214.0.
 - **The terminal write pauses the agent, force-releases the task, then writes status and
   clears the assignee in one PATCH, then resumes.** A comment on an assigned task wakes the
   assignee — including the adapter's own notes — so an assigned task with a live status is

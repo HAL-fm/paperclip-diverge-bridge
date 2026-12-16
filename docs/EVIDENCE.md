@@ -71,10 +71,19 @@ State row afterwards: `('5e7af1cf', 'failed', 'the bridge restarted while this r
 
 ## Defect found in Paperclip while doing this
 
-`PATCH /api/issues/{id}` with an `X-Paperclip-Run-Id` header that is not the task's current
-run lock returns **HTTP 500 `{"error":"Internal server error"}`**; the identical body
-without the header returns **200** and applies. Reproduced by hand on 2026.1214.0. The
-bridge therefore omits the header on status writes and keeps it on comments and reads.
+`X-Paperclip-Run-Id` with a well-formed but **unknown** run id makes mutating routes answer
+**HTTP 500 `{"error":"Internal server error"}`**. Matrix measured by hand on 2026.1214.0:
+
+| request | header = real run id | header = unknown uuid | header = non-uuid | no header |
+|---|---|---|---|---|
+| `PATCH /api/issues/{id}` (status) | 200 | **500** | **500** | 200 |
+| `POST /api/issues/{id}/comments` | — | **500** | — | 201 |
+| `POST /api/issues/{id}/checkout` | — | 409 | — | 200 |
+| `GET /api/issues/{id}` | 200 | 200 | — | 200 |
+
+The bridge therefore omits the header on status writes. (Related: upstream issue #13504
+covers *non-uuid* header values 500ing; a well-formed uuid that names no run is the same
+failure with a valid uuid.)
 
 ## 6. Authentication without a stored credential
 
