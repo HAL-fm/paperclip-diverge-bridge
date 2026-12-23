@@ -7,6 +7,9 @@ After=network-online.target
 Type=simple
 WorkingDirectory=%h/paperclip-diverge-bridge
 EnvironmentFile=%h/.config/paperclip-diverge-bridge/bridge.env
+# node is resolved from PATH; it must be Node 24.11+ (runs .ts directly). If your
+# node lives outside the user manager's PATH, set an absolute path here or add
+# Environment=PATH=... in a drop-in.
 ExecStart=/usr/bin/env node %h/paperclip-diverge-bridge/src/main.ts
 Restart=on-failure
 RestartSec=3
